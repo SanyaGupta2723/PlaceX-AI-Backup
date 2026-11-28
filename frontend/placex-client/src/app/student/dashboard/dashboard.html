@@ -1,1 +1,109 @@
-<p>dashboard works!</p>
+
+<div class="dashboard">
+  <header class="topbar">
+    <div>
+      <h1>PlaceX AI</h1>
+      <p>Student Placement Dashboard</p>
+    </div>
+    <button class="logout" (click)="logout()">Logout</button>
+  </header>
+
+  <main class="content">
+    <section class="welcome">
+      <h2>Welcome, Student! 👋</h2>
+      <p>Explore opportunities and track your job applications.</p>
+    </section>
+
+    <div class="stats">
+      <div class="stat-card">
+        <span>Available Jobs</span>
+        <h2>{{ jobs.length }}</h2>
+      </div>
+
+      <div class="stat-card">
+        <span>My Applications</span>
+        <h2>{{ applications.length }}</h2>
+      </div>
+
+      <div class="stat-card">
+        <span>Accepted</span>
+        <h2>{{ acceptedCount }}</h2>
+      </div>
+    </div>
+
+    <nav class="tabs">
+      <button [class.active]="activeTab === 'jobs'"
+              (click)="switchTab('jobs')">
+        Available Jobs
+      </button>
+
+      <button [class.active]="activeTab === 'applications'"
+              (click)="switchTab('applications')">
+        My Applications
+      </button>
+    </nav>
+
+    <p class="message" *ngIf="message">{{ message }}</p>
+
+    <section *ngIf="activeTab === 'jobs'">
+      <h2>Latest Opportunities</h2>
+
+      <p *ngIf="loading">Loading jobs...</p>
+
+      <div class="job-grid" *ngIf="!loading">
+        <article class="job-card" *ngFor="let job of jobs">
+          <h3>{{ job.title }}</h3>
+
+          <p class="company">
+            {{ job.companyName || job.recruiterName || 'Company' }}
+          </p>
+
+          <p>{{ job.description }}</p>
+
+          <div class="details">
+            <span>📍 {{ job.location }}</span>
+            <span>💼 {{ job.jobType }}</span>
+            <span *ngIf="job.salary">₹{{ job.salary }}</span>
+            <span *ngIf="job.minCGPA">
+              Minimum CGPA: {{ job.minCGPA }}
+            </span>
+          </div>
+
+          <p class="skills" *ngIf="job.requiredSkills">
+            Skills: {{ job.requiredSkills }}
+          </p>
+
+          <button class="apply-btn"
+                  [disabled]="hasApplied(job.id)"
+                  (click)="apply(job.id)">
+            {{ hasApplied(job.id) ? 'Already Applied' : 'Apply Now' }}
+          </button>
+        </article>
+      </div>
+
+      <p *ngIf="!loading && jobs.length === 0">
+        No jobs available currently.
+      </p>
+    </section>
+
+    <section *ngIf="activeTab === 'applications'">
+      <h2>My Applications</h2>
+
+      <div class="application-card" *ngFor="let app of applications">
+        <div>
+          <h3>{{ app.jobTitle }}</h3>
+          <p>{{ app.companyName }} · {{ app.location }}</p>
+          <small>Applied: {{ app.appliedAt | date:'mediumDate' }}</small>
+        </div>
+
+        <span class="status" [ngClass]="app.status.toLowerCase()">
+          {{ app.status }}
+        </span>
+      </div>
+
+      <p *ngIf="applications.length === 0">
+        You haven't applied to any jobs yet.
+      </p>
+    </section>
+  </main>
+</div>
