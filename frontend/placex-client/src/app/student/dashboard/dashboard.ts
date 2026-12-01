@@ -1,106 +1,300 @@
 
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { JobService, Job, JobApplication } from '../../services/job.service';
+import {
+  HttpClient,
+  HttpHeaders
+} from '@angular/common/http';
+import { Router } from '@angular/router';
+
+import { forkJoin, of } from 'rxjs';
+import { catchError, finalize, timeout } from 'rxjs/operators';
+
 import { AuthService } from '../../services/auth.service';
 
 @Component({
-  selector: 'app-dashboard',
+  selector: 'app-student-dashboard',
   standalone: true,
   imports: [CommonModule],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css'
 })
 export class Dashboard implements OnInit {
-  jobs: Job[] = [];
-  applications: JobApplication[] = [];
+
+  private apiUrl = 'http://localhost:5037/api';
+
+  student: any = null;
+
+  jobs: any[] = [];
+
+  applications: any[] = [];
+
   loading = false;
-  message = '';
-  activeTab: 'jobs' | 'applications' = 'jobs';
+  profileLoading = false;
+
+  applyingJobId: number | null = null;
+
+  errorMessage = '';
+  successMessage = '';
 
   constructor(
-    private jobService: JobService,
-    public authService: AuthService,
-    private cdr: ChangeDetectorRef
+    private http: HttpClient,
+    private router: Router,
+    private authService: AuthService
   ) { }
 
   ngOnInit(): void {
-    this.loadJobs();
-    this.loadApplications();
+    this.loadDashboard();
   }
 
-  loadJobs(): void {
+  getHeaders(): HttpHeaders {
+    const token = this.authService.getToken();
+
+    return new HttpHeaders({
+      Authorization: `Bearer ${token}`
+    });
+  }
+
+  private toArray(data: any): any[] {
+
+    if (Array.isArray(data)) return data;
+
+    if (Array.isArray(data?.data)) return data.data;
+
+    if (Array.isArray(data?.$values)) return data.$values;
+
+    if (Array.isArray(data?.data?.$values)) {
+      return data.data.$values;
+    }
+
+    return [];
+  }
+
+  loadDashboard(): void {
+
+    if (this.loading) return;
+
     this.loading = true;
-    this.cdr.detectChanges();
+    this.profileLoading = true;
 
-    this.jobService.getAllJobs().subscribe({
-      next: data => {
-        this.jobs = data || [];
+    this.errorMessage = '';
+
+    const headers = this.getHeaders();
+
+    forkJoin({
+
+      profile: this.http.get<any>(
+        `${this.apiUrl}/Profile/me`,
+        { headers }
+      ).pipe(
+        timeout(15000),
+        catchError(error => {
+          console.error('Profile Error:', error);
+          this.errorMessage += ' Profile loading failed.';
+          return of(null);
+        })
+      ),
+
+      jobs: this.http.get<any>(
+        `${this.apiUrl}/Job/all`,
+        { headers }
+      ).pipe(
+        timeout(15000),
+        catchError(error => {
+          console.error('Jobs Error:', error);
+          this.errorMessage += ' Jobs loading failed.';
+          return of([]);
+        })
+      ),
+
+      applications: this.http.get<any>(
+        `${this.apiUrl}/JobApplication/my-applications`,
+        { headers }
+      ).pipe(
+        timeout(15000),
+        catchError(error => {
+          console.error('Applications Error:', error);
+          this.errorMessage += ' Applications loading failed.';
+          return of([]);
+        })
+      )
+
+    }).pipe(
+
+      finalize(() => {
         this.loading = false;
-        this.cdr.detectChanges();
+        this.profileLoading = false;
+      })
+
+    ).subscribe({
+
+      next: (result) => {
+
+        // Normalize student profile
+        const profile = result.profile?.data ?? result.profile;
+
+        if (profile) {
+          this.student = {
+            ...profile,
+            name: profile.fullName ?? profile.name ?? 'Student',
+            fullName: profile.fullName ?? profile.name ?? 'Student',
+            email: profile.email ?? '',
+            branch: profile.branch ?? '-',
+            cgpa: profile.cgpa ?? '-',
+            graduationYear:
+              profile.graduationYear ??
+              profile.graduationyear ??
+              '-'
+          };
+        }
+
+        // Normalize available jobs
+        this.jobs = this.toArray(result.jobs).map(job => ({
+          ...job,
+          id: job.id,
+          title: job.title ?? 'Untitled Job',
+          companyName: job.companyName ?? 'Company',
+          location: job.location ?? 'Not specified',
+          jobType: job.jobType ?? 'Full Time',
+          requiredSkills: job.requiredSkills ?? '',
+          salary: job.salary ?? 0,
+          description: job.description ?? ''
+        }));
+
+        // Normalize applications
+        this.applications = this.toArray(
+          result.applications
+        ).map(application => ({
+          ...application,
+          jobTitle: application.jobTitle ??
+            application.job?.title ??
+            'Job Application',
+          companyName: application.companyName ??
+            application.job?.companyName ??
+            'Company',
+          location: application.location ?? '-',
+          jobType: application.jobType ?? '-',
+          status: application.status ?? 'Pending',
+          appliedAt: application.appliedAt ?? null
+        }));
+
+        console.log('Student:', this.student);
+        console.log('Jobs:', this.jobs);
+        console.log('Applications:', this.applications);
+
       },
-      error: err => {
-        this.message = err.error?.message || 'Unable to load jobs.';
-        this.loading = false;
-        this.cdr.detectChanges();
+
+      error: error => {
+        console.error('Dashboard Error:', error);
+        this.errorMessage = 'Unable to load dashboard data.';
       }
+
     });
+
   }
 
-  loadApplications(): void {
-    this.jobService.getMyApplications().subscribe({
-      next: data => {
-        this.applications = data || [];
-        this.cdr.detectChanges();
+  applyJob(jobId: number): void {
+
+    if (
+      !jobId ||
+      this.hasApplied(jobId) ||
+      this.applyingJobId !== null
+    ) {
+      return;
+    }
+
+    this.errorMessage = '';
+    this.successMessage = '';
+
+    this.applyingJobId = jobId;
+
+    this.http.post<any>(
+      `${this.apiUrl}/JobApplication/apply/${jobId}`,
+      {},
+      { headers: this.getHeaders() }
+    ).pipe(
+
+      timeout(15000),
+
+      finalize(() => {
+        this.applyingJobId = null;
+      })
+
+    ).subscribe({
+
+      next: response => {
+
+        this.successMessage =
+          response?.message ??
+          'Application submitted successfully!';
+
+        this.loadDashboard();
+
       },
-      error: err => {
-        console.error('Applications error:', err);
-        this.cdr.detectChanges();
+
+      error: error => {
+
+        console.error('Apply Error:', error);
+
+        this.errorMessage =
+          error.error?.message ??
+          'Unable to apply for this job. Please try again.';
+
       }
+
     });
-  }
 
-  apply(jobId: number): void {
-    this.message = '';
-
-    this.jobService.applyForJob(jobId).subscribe({
-      next: res => {
-        this.message = res.message || 'Application submitted!';
-        this.loadApplications();
-        this.cdr.detectChanges();
-      },
-      error: err => {
-        this.message = err.error?.message || 'Unable to apply for this job.';
-        this.cdr.detectChanges();
-      }
-    });
-  }
-
-  get acceptedCount(): number {
-    return this.applications.filter(
-      a => a.status?.toLowerCase() === 'accepted'
-    ).length;
   }
 
   hasApplied(jobId: number): boolean {
-    return this.applications.some(a =>
-      this.jobs.some(j => j.id === jobId && a.jobTitle === j.title)
+
+    const job = this.jobs.find(
+      item => Number(item.id) === Number(jobId)
     );
+
+    return this.applications.some(application => {
+
+      const appliedJobId =
+        application.jobId ??
+        application.job?.id;
+
+      if (appliedJobId != null) {
+        return Number(appliedJobId) === Number(jobId);
+      }
+
+      return job
+        ? application.jobTitle?.toLowerCase() ===
+        job.title?.toLowerCase()
+        : false;
+
+    });
+
   }
 
-  switchTab(tab: 'jobs' | 'applications'): void {
-    this.activeTab = tab;
-    this.message = '';
+  get pendingApplications(): number {
 
-    if (tab === 'applications') {
-      this.loadApplications();
-    }
+    return this.applications.filter(application => {
 
-    this.cdr.detectChanges();
+      const status = (
+        application.status ?? 'Pending'
+      ).toLowerCase();
+
+      return [
+        'pending',
+        'under review',
+        'applied'
+      ].includes(status);
+
+    }).length;
+
   }
 
   logout(): void {
+
     this.authService.logout();
-    window.location.href = '/login';
+
+    this.router.navigate(['/login']);
+
   }
+
 }
