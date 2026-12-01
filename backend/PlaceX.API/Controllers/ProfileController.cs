@@ -1,7 +1,9 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using PlaceX.API.Data;
 
 namespace PlaceX.API.Controllers
 {
@@ -10,21 +12,41 @@ namespace PlaceX.API.Controllers
     [Authorize]
     public class ProfileController : ControllerBase
     {
+        private readonly AppDbContext _context;
+
+        public ProfileController(AppDbContext context)
+        {
+            _context = context;
+        }
+
         [HttpGet("me")]
-        public IActionResult GetMyProfile()
+        public async Task<IActionResult> GetMyProfile()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var name = User.FindFirstValue(ClaimTypes.Name);
-            var email = User.FindFirstValue(ClaimTypes.Email);
-            var role = User.FindFirstValue(ClaimTypes.Role);
+
+            if (!int.TryParse(userId, out int id))
+            {
+                return Unauthorized(new { message = "Invalid user token." });
+            }
+
+            var user = await _context.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == id);
+
+            if (user == null)
+            {
+                return NotFound(new { message = "User profile not found." });
+            }
 
             return Ok(new
             {
-                message = "Authenticated successfully!",
-                userId,
-                name,
-                email,
-                role
+                userId = user.Id,
+                fullName = user.FullName,
+                email = user.Email,
+                role = user.Role,
+                branch = user.Branch,
+                cgpa = user.CGPA,
+                graduationYear = user.GraduationYear
             });
         }
     }
